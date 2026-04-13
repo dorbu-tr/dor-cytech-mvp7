@@ -1,0 +1,4 @@
+interface:
+  display_name: "CyTech Plan"
+  short_description: "Review plan and generate CyTech HLD"
+  default_prompt: "Use $cytech-plan to review the current feature plan, infer deployment clusters from the repo, and generate or update the CyTech HLD."

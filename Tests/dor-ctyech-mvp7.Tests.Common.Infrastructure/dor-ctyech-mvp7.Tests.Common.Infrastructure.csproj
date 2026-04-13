@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>net8.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>disable</Nullable>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="eToro.Infrastructure.Auth.Sts" Version="8.5.3" />
+		<PackageReference Include="eToro.Infrastructure.Providers.Rest" Version="8.5.3" />
+		<PackageReference Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="8.0.24" />
+		<PackageReference Include="Moq" Version="4.20.72" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\dor-ctyech-mvp7.Tests.Common.Domain\dor-ctyech-mvp7.Tests.Common.Domain.csproj" />
+	</ItemGroup>
+
+</Project>

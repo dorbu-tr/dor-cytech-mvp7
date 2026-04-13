@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>net8.0</TargetFramework>
+		<RunAnalyzersDuringBuild>false</RunAnalyzersDuringBuild>
+		<RunAnalyzersDuringLiveAnalysis>false</RunAnalyzersDuringLiveAnalysis>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="eToro.Infrastructure.Caching.InMemory" Version="8.5.3" />
+		<PackageReference Include="eToro.Infrastructure.Caching.Redis" Version="8.5.3" />
+		<PackageReference Include="eToro.Infrastructure.CentralConfigurationManager" Version="8.5.3" />
+		<PackageReference Include="eToro.Infrastructure.Monitoring.Mvc" Version="8.5.3" />
+		<PackageReference Include="eToro.Infrastructure.Providers.DocumentDb.Cosmos" Version="8.5.3" />
+		<PackageReference Include="eToro.Infrastructure.Providers.Rest.Mvc" Version="8.5.3" />
+		<PackageReference Include="Microsoft.Data.SqlClient" Version="6.1.4" />
+		<PackageReference Include="Polly" Version="8.6.5" />
+	</ItemGroup>
+  
+	<ItemGroup>
+		<ProjectReference Include="..\dor-ctyech-mvp7.Domain\dor-ctyech-mvp7.Domain.csproj" />
+	</ItemGroup>
+
+</Project>

@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>net8.0</TargetFramework>
+		<RunAnalyzersDuringBuild>false</RunAnalyzersDuringBuild>
+		<RunAnalyzersDuringLiveAnalysis>false</RunAnalyzersDuringLiveAnalysis>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="eToro.Infrastructure.Messaging.EventHubs" Version="8.5.3" />
+		<PackageReference Include="eToro.Infrastructure.Messaging.Serialization" Version="8.5.3" />
+		<PackageReference Include="eToro.Infrastructure.Messaging.ServiceBus" Version="8.5.3" />
+		<PackageReference Include="eToro.Infrastructure.Monitoring" Version="8.5.3" />
+		<PackageReference Include="eToro.Infrastructure.Monitoring.Mvc" Version="8.5.3" />
+		<PackageReference Include="eToro.Infrastructure.Static.Caching" Version="8.5.3" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\dor-ctyech-mvp7.Domain\dor-ctyech-mvp7.Domain.csproj" />
+		<ProjectReference Include="..\dor-ctyech-mvp7.Infrastructure\dor-ctyech-mvp7.Infrastructure.csproj" />
+	</ItemGroup>
+
+</Project>

@@ -1,0 +1,80 @@
+openapi: 3.0.3
+info:
+  title: User Profile Lookup (planned)
+  description: >
+    Read-only user profile by opaque identifier. MVP exposes a single unauthenticated GET.
+    This contract mirrors specs/001-user-profile-lookup/spec.md and plan.md.
+  version: 0.1.0
+
+servers:
+  - url: https://{host}/api/v1
+    variables:
+      host:
+        default: localhost
+
+paths:
+  /user/{id}/profile:
+    get:
+      operationId: getUserProfile
+      summary: Get user profile by identifier
+      description: >
+        Returns display name, email, and phone for the user. No authentication required for MVP.
+        Phone is JSON null when not on file.
+      tags:
+        - User
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Opaque user identifier (generic path validation applies).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 512
+      responses:
+        '200':
+          description: Profile found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+        '400':
+          description: Invalid identifier (failed generic path validation).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: No profile for this identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Authoritative profile source unavailable or dependency failure.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  schemas:
+    UserProfileResponse:
+      type: object
+      required:
+        - displayName
+        - email
+        - phone
+      properties:
+        displayName:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+          nullable: true
+    ErrorResponse:
+      type: object
+      description: Team-standard error envelope (ErrorCode, message, etc.) — align with Api layer implementation.
+      additionalProperties: true

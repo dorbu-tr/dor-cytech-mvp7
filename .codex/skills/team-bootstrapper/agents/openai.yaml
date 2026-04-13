@@ -1,0 +1,3 @@
+interface:
+  display_name: "Bootstrapper Dependencies — eToro Infrastructure API"
+  short_description: "Patterns for wiring dependencies in Bootstrapper.cs — both manda"
