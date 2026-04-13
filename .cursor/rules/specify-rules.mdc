@@ -1,0 +1,29 @@
+# dor-ctyech-mvp7 Development Guidelines
+
+Auto-generated from all feature plans. Last updated: 2026-04-13
+
+## Active Technologies
+
+- C# / .NET 8.0 + eToro Infrastructure NuGets (CCM, Monitoring.Mvc, Logging, Metrics, REST provider stack); see checklist below. (001-user-profile-lookup)
+
+## Project Structure
+
+```text
+src/
+tests/
+```
+
+## Commands
+
+# Add commands for C# / .NET 8.0
+
+## Code Style
+
+C# / .NET 8.0: Follow standard conventions
+
+## Recent Changes
+
+- 001-user-profile-lookup: Added C# / .NET 8.0 + eToro Infrastructure NuGets (CCM, Monitoring.Mvc, Logging, Metrics, REST provider stack); see checklist below.
+
+<!-- MANUAL ADDITIONS START -->
+<!-- MANUAL ADDITIONS END -->
