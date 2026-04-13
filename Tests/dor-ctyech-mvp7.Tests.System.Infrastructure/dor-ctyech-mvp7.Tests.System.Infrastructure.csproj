@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>net8.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>disable</Nullable>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="eToro.Infrastructure.Tests.System" Version="8.5.3" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\dor-ctyech-mvp7.Tests.System.Domain\dor-ctyech-mvp7.Tests.System.Domain.csproj" />
+	</ItemGroup>
+
+</Project>

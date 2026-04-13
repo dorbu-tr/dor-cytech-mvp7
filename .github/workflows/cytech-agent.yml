@@ -1,0 +1,376 @@
+name: Cytech Security Agent
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+  statuses: write
+
+jobs:
+  security-review:
+    name: Security Review
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect changed files
+        id: changes
+        run: |
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+          CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          HAS_SPECS=$(echo "$CHANGED" | grep -c '^specs/' || true)
+          HAS_SRC=$(echo "$CHANGED" | grep -c '^src/' || true)
+          HAS_HLD=$(echo "$CHANGED" | grep -c 'cytech\.plan\.md$' || true)
+
+          if [ "$HAS_HLD" -gt 0 ]; then
+            echo "has_hld=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_hld=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if [ "$HAS_HLD" -gt 0 ]; then
+            echo "stage=plan" >> "$GITHUB_OUTPUT"
+          elif [ "$HAS_SPECS" -gt 0 ]; then
+            echo "stage=plan" >> "$GITHUB_OUTPUT"
+          elif [ "$HAS_SRC" -gt 0 ]; then
+            echo "stage=code" >> "$GITHUB_OUTPUT"
+          else
+            echo "stage=skip" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: AI Security Review
+        if: steps.changes.outputs.stage != 'skip'
+        uses: anthropics/claude-code-action@v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          claude_args: "--max-turns 15 --allowedTools Bash,computer"
+          prompt: |
+            You are the Cytech Security Agent for eToro services.
+            You are performing a CI RE-VALIDATION of a locally-generated HLD and plan.
+
+            STAGE: ${{ steps.changes.outputs.stage }}
+            HAS_HLD: ${{ steps.changes.outputs.has_hld }}
+
+            ## PR Context (use these for gh CLI commands)
+
+            - Repository: ${{ github.repository }}
+            - PR Number: ${{ github.event.pull_request.number }}
+            - Head SHA: ${{ github.event.pull_request.head.sha }}
+
+            The `gh` CLI is available and authenticated via $GH_TOKEN.
+
+            ## Your Ruleset (MANDATORY - read these files FIRST)
+
+            Read these files from the repository as your canonical rules:
+            1. `.cursor/skills/core/cytech-plan/SKILL.md` -- the source of truth for HLD structure, plan-stage evidence rules, and verdict format
+            2. `.cursor/skills/core/security-review/SKILL.md` -- the complete security ruleset
+            3. `.cursor/skills/core/cluster-deployment/SKILL.md` -- cluster placement rules
+
+            ## What to Review
+
+            Based on the STAGE and HAS_HLD values:
+
+            ### If HAS_HLD = true (HLD re-validation)
+
+            Find the `cytech.plan.md` file in the PR. This file was generated locally by the
+            CyTech plan phase of `/speckit.plan`. Your job is to RE-VALIDATE it against the rules.
+
+            **IMPORTANT — Plan-stage evidence rules** (from cytech-plan skill):
+            - This HLD was generated at **plan stage** — feature code may not exist yet.
+            - Do NOT fail A5/R4/R11 or similar checks just because the controller,
+              action, or request class is not implemented yet.
+            - Fail only when the **plan itself** omits auth, validation, dependency
+              handling, cluster logic, or other required behavior.
+            - Missing planned artifacts in the repo should be treated as expected
+              unless the workflow was explicitly rerun after implementation.
+            - If the repo already contains conflicting implementation or platform
+              config, call that out as a mismatch between current state and planned state.
+
+            **Verdict terminology mapping**: The locally generated `cytech.plan.md`
+            uses `Approved` / `Manual Review` / `Reject` in its `## Final Verdict`
+            section. Your CI re-validation verdict uses `Auto-approve` / `Auto-reject`
+            / `Manual review`. These map as follows:
+            - `Approved` ↔ `Auto-approve`
+            - `Manual Review` ↔ `Manual review`
+            - `Reject` ↔ `Auto-reject`
+            Check that the local verdict in `## Final Verdict` is consistent with
+            your independent re-evaluation. If they disagree, your verdict takes
+            precedence — but explain the discrepancy in the summary comment.
+
+            **Section: Final Verdict** (appears at the top of cytech.plan.md):
+            - Must be present and contain one of: `Approved`, `Manual Review`, `Reject`
+            - If `Reject`, required developer changes must be listed
+            - Must be consistent with Section 5.2/5.3 evaluation results
+
+            **Section 5.1 (Data Classification D1-D8)**:
+            - All `(mandatory)` fields must be filled (not placeholder text)
+            - D1+D2: If Third-Party = Yes, Due Diligence must be Yes, else auto-reject
+            - D5: PII Level must match plan.md's PII Handling declaration
+            - D6: Financial/Trading data + non-Trading cluster = flag for review
+            - Domain = wallet or pci → mandatory review meeting regardless
+            - Every Result column must be correctly evaluated (not blank)
+            - If any Value is `TBD`, placeholder, or `[NEEDS INPUT]`, the Result
+              MUST be `NOT EVALUATED` — not PASS or FAIL
+            - Section 5.1 results are informational (completeness tracking) and
+              do NOT directly affect the approve/reject/manual-review verdict.
+              The verdict is driven only by 5.2 and 5.3.
+
+            **Section 5.2 (Security Criteria A1-A8, R1-R12)**:
+            - Cross-reference each row's Value with the corresponding plan.md field
+            - Verify each Result is correctly derived from the Value + Rule
+            - ALL R-rows (R1-R12) must be present and evaluated (not just a subset)
+            - Any R-row marked FAIL → verdict must be Auto-reject
+            - All A-rows must be PASS for Auto-approve
+            - Check for DYN- rows and verify their Evidence is substantiated
+            - If any Value is `TBD`, placeholder, or `[NEEDS INPUT]`, the Result
+              MUST be `NOT EVALUATED`. A `NOT EVALUATED` row in 5.2 cannot count
+              toward Auto-approve and forces at minimum Manual review.
+
+            **CRITICAL — Structural incompleteness vs substantive security failure (same importance as secret redaction)**:
+            - **Absent R-row** means: there is **no markdown table row** for that R#
+              in Section 5.2 of `cytech.plan.md` (or the row is not parseable). This is
+              **not** the same as "the plan fails criterion R# on content."
+            - When R-rows are **missing from the HLD table**, CI treats them as
+              **NOT EVALUATED** → verdict is at minimum **Manual review**, even if
+              scanning `plan.md` / `spec.md` would independently **PASS** every
+              missing criterion.
+            - **You MUST make this distinction obvious in the PR summary** whenever
+              Manual review is driven only by missing R-rows (or NOT EVALUATED due
+              to absent rows) and there is **no substantive** R-row FAIL and no
+              auto-reject: include a **highly visible** callout (blockquote or
+              `###` heading) titled e.g. **Structural completeness only — not a
+              security finding**, stating explicitly that the downgrade is because
+              mandatory **table rows were literally absent** from Section 5.2, that
+              independent assessment of plan text for those criteria was PASS (when
+              true), and that remediation is to **add the missing rows** with correct
+              Value/Result — same visibility as you give to verdict discrepancy and
+              secret-handling rules.
+            - Do **not** describe absent rows as if the **plan content** failed R2–R10;
+              say the **HLD Section 5.2 table** was incomplete.
+
+            **Section 5.3 (Manual Review Triggers M1-M8)**:
+            - Verify Detected column matches plan.md declarations
+            - Any M-row with Detected=YES → verdict must be at minimum Manual review
+            - Check for DYN-M- rows and verify their Evidence
+
+            **Section 7.3 (Security Agent Decision)**:
+            - Decision must be consistent with Sections 5.2 and 5.3
+            - Reason must reference specific criteria/triggers
+
+            **Cross-section consistency**:
+            - `## Final Verdict` must agree with Section 5.2/5.3 evaluation results
+            - `security-review.md` verdict (if present) must agree with `cytech.plan.md` verdict
+            - Section 6 PII Redaction must match Section 5 PII Level
+            - Section 2 Cluster assignments must match Section 5.2 A7/R12 evaluation
+            - Section 2 Cluster assignments must match `.github/config.yaml` when that file exists
+            - Section 1 Classification must match the auth model in Section 5
+
+            ### If STAGE = plan (no HLD, legacy flow)
+
+            Evaluate specs/*/plan.md against ALL security-review skill rules (R1-R12).
+            Check the Service Security Profile section for all required fields.
+            Validate cluster placement using the cluster-deployment skill decision tree.
+            Scan plan text for: data classification issues, PII handling, auth model,
+            dependencies, hardcoded secrets/IPs/hostnames, permission declarations,
+            internal contradictions, and all other auto-reject criteria.
+
+            ### If STAGE = code
+
+            Evaluate src/ changes against ALL auto-reject criteria (R1-R12) from the
+            security-review skill. Every criterion is checked at both plan and code stage.
+            Check for: PII in logs without masking (R1), hardcoded secrets (R2),
+            secrets in git history (R3), missing auth (R4), spec-vs-code drift (R5),
+            data classification mismatch (R6), vulnerable dependencies (R7),
+            hardcoded IPs/hostnames/connection strings (R8), overly permissive IAM/RBAC (R9),
+            sensitive data in error responses (R10), missing input validation (R11),
+            cluster placement mismatch in deployment config (R12).
+
+            ### If STAGE = both
+
+            Run both plan/HLD and code checks.
+
+            ## Verdict
+
+            Produce exactly ONE verdict:
+            - **Auto-approve**: ALL criteria pass, NO reject triggers, NO manual review triggers
+            - **Auto-reject**: At least one auto-reject criterion is true
+            - **Manual review**: No auto-reject but at least one manual-review trigger
+
+            ## MANDATORY Output Steps (execute ALL in order)
+
+            ### Step 1: Write verdict file
+
+            Write EXACTLY one of these strings to `/tmp/security-verdict.txt`:
+            - `Auto-approve`
+            - `Auto-reject`
+            - `Manual review`
+
+            Example:
+            ```
+            echo "Auto-reject" > /tmp/security-verdict.txt
+            ```
+
+            ### Step 2: Post summary PR comment via gh CLI
+
+            **CRITICAL — Secret Redaction**: NEVER include actual secret values
+            (passwords, API keys, tokens, connection strings, certificates, private
+            keys, or any credential material) in any PR comment text — neither in
+            the summary comment nor in inline comments. Even if a secret value
+            appears in the HLD row you are commenting on (e.g., R2/R3/R8
+            violations where the plan contains a hardcoded secret), you MUST
+            describe the violation WITHOUT quoting the secret. Use a redacted
+            placeholder like `[REDACTED]` or describe it generically
+            (e.g., "hardcoded API key found on line X" instead of printing the
+            actual key value).
+
+            Build your full review as a markdown string and post it using `gh`:
+            ```
+            gh pr comment $PR_NUMBER --repo $REPO --body "YOUR MARKDOWN REVIEW"
+            ```
+
+            The review body MUST include:
+            - Table of Section 5.1 fields with PASS/FAIL status
+            - Table of Section 5.2 criteria with PASS/FAIL status
+            - Table of Section 5.3 triggers with YES/NO status
+            - Cross-section consistency check results
+            - **If Manual review is solely or primarily due to absent Section 5.2 R-rows
+              (structural) while plan text independently passes those criteria**: the
+              **Structural completeness only — not a security finding** callout
+              described above (mandatory — do not bury this only in CI Notes cells)
+            - Final verdict line: `## Verdict: Auto-approve` or `## Verdict: Auto-reject` or `## Verdict: Manual review`
+            - If Auto-reject: numbered list of violations with file and line references
+            - If Manual review: which triggers fired, why, and who to contact
+            - If Auto-approve: confirmation that all checks passed
+
+            Use a heredoc for the body to handle multiline markdown:
+            ```
+            gh pr comment $PR_NUMBER --repo $REPO --body "$(cat <<'COMMENT_EOF'
+            ## Cytech Security Review
+
+            ... your review tables ...
+
+            ## Verdict: Auto-reject
+
+            ... violations ...
+            COMMENT_EOF
+            )"
+            ```
+
+            ### Step 3: Post inline review comments on HLD rows (MANDATORY for every finding)
+
+            For EVERY rejection reason, manual-review trigger, or failed/pending field
+            in the re-validation, you MUST post an inline PR comment directly on the
+            corresponding row in the HLD file.
+
+            **How to determine the target line**: Each rejection reason references a
+            specific D-row, A-row, R-row, or M-row in the HLD markdown table.
+            Find the actual line number of that row in the HLD file (e.g., D2 row,
+            D4 row, R1 row) and post the inline comment on THAT line.
+
+            **You MUST post one inline comment per failing/pending row.** For example,
+            if D2 and D4 are both rejected, post TWO separate inline comments — one
+            on the D2 row line and one on the D4 row line.
+
+            Use this gh API call for each inline comment:
+            ```
+            gh api repos/$REPO/pulls/$PR_NUMBER/comments \
+              --method POST \
+              -f body="[BLOCK MERGE] D2 — Third-Party Due Diligence not confirmed ..." \
+              -f path="specs/001-claude-usage-tracking/cytech.plan.md" \
+              -f commit_id="$PR_HEAD_SHA" \
+              -f line=134 \
+              -f side="RIGHT"
+            ```
+
+            Severity prefixes for inline comments:
+            - `[BLOCK MERGE]` for auto-reject criteria (D1+D2 chain violations, R-row FAILs, mandatory unfilled fields)
+            - `[NEEDS REVIEW]` for manual-review triggers (M-rows with Detected=YES, DYN-M- rows)
+            - `[NEEDS REVIEW] [STRUCTURAL]` when the only issue is an **absent** Section 5.2
+              R-row (table row missing from the HLD file) — body must state that the
+              plan content was independently assessed PASS where applicable; this is
+              **HLD table completeness**, not a claim that the criterion failed on evidence
+            - `[INFO]` for informational notes
+
+            **The inline comment body must include**:
+            - The row identifier (e.g., D2, D4, R1, M2)
+            - A short description of the violation
+            - The remediation action required
+            - The rule that was violated (e.g., "D1+D2 chain rule", "mandatory field rule")
+
+            **The inline comment body must NEVER include**:
+            - Actual passwords, API keys, tokens, connection strings, or any
+              credential/secret values — even if they appear in the HLD row.
+              Refer to the secret generically (e.g., "hardcoded credential found")
+              and use `[REDACTED]` in place of the actual value.
+
+            ### IMPORTANT
+
+            - You MUST execute Steps 1, 2, and 3 using Bash. Do NOT just describe what you would do.
+            - The gh CLI is already authenticated. Use `$PR_NUMBER`, `$REPO`, and `$PR_HEAD_SHA` env vars directly.
+            - Verify the comment was posted by checking the exit code of the gh command.
+
+      - name: Set commit status
+        if: steps.changes.outputs.stage != 'skip'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          SHA="${{ github.event.pull_request.head.sha }}"
+          PR_NUM="${{ github.event.pull_request.number }}"
+          VERDICT=""
+
+          if [ -f /tmp/security-verdict.txt ]; then
+            VERDICT=$(cat /tmp/security-verdict.txt | tr -d '[:space:]')
+            echo "Read verdict from file: '$VERDICT'"
+          else
+            echo "No verdict file found, falling back to comment parsing"
+
+            ISSUE_COMMENTS=$(gh api "repos/${{ github.repository }}/issues/${PR_NUM}/comments" \
+              --jq '[.[] | select(.user.login | test("bot"; "i"))] | map(.body) | join("\n")' 2>/dev/null || echo "")
+
+            REVIEW_BODIES=$(gh api "repos/${{ github.repository }}/pulls/${PR_NUM}/reviews" \
+              --jq '[.[] | select(.user.login | test("bot"; "i"))] | map(.body) | join("\n")' 2>/dev/null || echo "")
+
+            ALL_COMMENTS="${ISSUE_COMMENTS}${REVIEW_BODIES}"
+
+            if echo "$ALL_COMMENTS" | grep -qi "Auto-approve"; then
+              VERDICT="Auto-approve"
+            elif echo "$ALL_COMMENTS" | grep -qi "Auto-reject"; then
+              VERDICT="Auto-reject"
+            elif echo "$ALL_COMMENTS" | grep -qi "Manual review"; then
+              VERDICT="Manualreview"
+            fi
+          fi
+
+          case "$VERDICT" in
+            Auto-approve)
+              STATE="success"; DESC="Security review passed - Auto-approve" ;;
+            Auto-reject)
+              STATE="failure"; DESC="Security review failed - Auto-reject (see PR comments)" ;;
+            Manual*review|Manualreview)
+              STATE="pending"; DESC="Security review requires manual review (see PR comments)" ;;
+            *)
+              STATE="failure"; DESC="Security review failed - could not determine verdict (see PR comments)" ;;
+          esac
+
+          echo "Verdict: '$VERDICT' → state=$STATE desc=$DESC"
+          gh api "repos/${{ github.repository }}/statuses/$SHA" \
+            -f state="$STATE" -f description="$DESC" -f context="cytech-agent"
+
+      - name: Skip notification
+        if: steps.changes.outputs.stage == 'skip'
+        run: echo "No specs/ or src/ changes detected. Skipping security review."

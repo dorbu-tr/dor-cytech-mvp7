@@ -1,0 +1,3 @@
+interface:
+  display_name: "eToro API Controller Patterns"
+  short_description: "eToro Infrastructure team API controller patterns using STS auth"

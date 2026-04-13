@@ -1,0 +1,3 @@
+interface:
+  display_name: "eToro REST Provider Patterns"
+  short_description: "eToro Infrastructure team REST provider patterns using PolicyRes"
